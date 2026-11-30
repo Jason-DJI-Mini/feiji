@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>简易飞行模拟器 · 网页版</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: #0b1d33; }
+  #game { display: block; width: 100%; height: 100%; }
+
+  /* ===== 登录覆盖层 ===== */
+  #overlay {
+    position: absolute; inset: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(160deg, #0b1d33, #16345c 55%, #2a5a86);
+  }
+  .card {
+    width: 340px; background: rgba(12,28,50,.88); border: 1px solid rgba(120,180,255,.3);
+    border-radius: 18px; padding: 30px 28px; color: #eaf3ff; box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  .card .logo { font-size: 40px; text-align: center; }
+  .card h2 { text-align: center; font-size: 20px; letter-spacing: 2px; margin: 6px 0 4px; }
+  .card .desc { text-align: center; font-size: 12px; opacity: .65; margin-bottom: 22px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; opacity: .75; margin-bottom: 6px; }
+  .field input {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(120,180,255,.3);
+    background: rgba(255,255,255,.08); color: #fff; font-size: 14px; outline: none;
+  }
+  .field input:focus { border-color: #7db8ff; }
+  .btn {
+    width: 100%; padding: 12px; border: none; border-radius: 10px; margin-top: 8px;
+    background: linear-gradient(90deg,#37c871,#2fa8ff); color: #fff; font-size: 15px; font-weight: 700;
+    cursor: pointer; letter-spacing: 2px;
+  }
+  .btn:hover { filter: brightness(1.1); }
+  .msg { font-size: 12px; min-height: 16px; margin-top: 10px; text-align: center; color: #ff8a8a; }
+  .msg.ok { color: #7dffa8; }
+  .switch { display: block; text-align: center; margin-top: 14px; font-size: 12.5px; color: #9fc6ff; cursor: pointer; background: none; border: none; text-decoration: underline; }
+  .demo { text-align: center; font-size: 11px; opacity: .5; margin-top: 12px; line-height: 1.6; }
+  .hidden { display: none; }
+
+  /* ===== 游戏内 HUD ===== */
+  #hud { position: absolute; z-index: 5; top: 16px; left: 16px; color: #fff; }
+  .panel { background: rgba(10,24,44,.62); border: 1px solid rgba(120,180,255,.25); border-radius: 12px; padding: 10px 14px; }
+  .panel .row { display: flex; justify-content: space-between; gap: 18px; font-size: 13px; margin: 3px 0; }
+  .panel .label { opacity: .7; }
+  #help { position: absolute; z-index: 5; right: 16px; bottom: 16px; color: #dbe8ff; font-size: 12px; background: rgba(10,24,44,.55); border-radius: 10px; padding: 10px 14px; line-height: 1.8; }
+  #banner {
+    position: absolute; z-index: 20; top: 70px; left: 50%; transform: translateX(-50%);
+    padding: 10px 22px; border-radius: 10px; font-size: 16px; font-weight: 700;
+    background: rgba(10,24,44,.85); color: #fff; opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  #banner.ok { border: 1px solid #37c871; color: #7dffa8; }
+  #banner.crash { border: 1px solid #ff5a5a; color: #ff8a8a; }
+  #logout { position: absolute; z-index: 5; top: 16px; right: 16px; padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(120,180,255,.35); background: rgba(255,255,255,.08); color: #dbe8ff; font-size: 12px; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- 登录 / 注册 -->
+<div id="overlay">
+  <div class="card">
+    <div class="logo">✈</div>
+    <h2>简易飞行模拟器</h2>
+    <div class="desc">登录后开始飞行任务</div>
+
+    <div id="view-login">
+      <div class="field"><label>飞行员账号</label><input id="login-user" type="text" placeholder="输入账号" autocomplete="username"></div>
+      <div class="field"><label>密码</label><input id="login-pass" type="password" placeholder="输入密码" autocomplete="current-password"></div>
+      <button class="btn" id="login-btn">进入座舱</button>
+      <div class="msg" id="login-msg"></div>
+      <button class="switch" id="to-register">第一次使用？创建新账号</button>
+    </div>
+
+    <div id="view-register" class="hidden">
+      <div class="field"><label>账号（3-16 位字母 / 数字 / 下划线）</label><input id="reg-user" type="text" placeholder="设置账号" autocomplete="username"></div>
+      <div class="field"><label>密码（至少 4 位）</label><input id="reg-pass" type="password" placeholder="设置密码" autocomplete="new-password"></div>
+      <div class="field"><label>确认密码</label><input id="reg-pass2" type="password" placeholder="再次输入密码" autocomplete="new-password"></div>
+      <button class="btn" id="reg-btn">创建账号</button>
+      <div class="msg" id="reg-msg"></div>
+      <button class="switch" id="to-login">已有账号？返回登录</button>
+    </div>
+
+    <div class="demo">默认账号保存在本机浏览器；接入云端后端后可跨设备登录（见代码顶部 STORE 配置）</div>
+  </div>
+</div>
+
+<!-- 游戏 HUD -->
+<div id="hud" class="hidden">
+  <div class="panel">
+    <div class="row"><span class="label">飞行员</span><span id="hud-user">--</span></div>
+    <div class="row"><span class="label">速度</span><span id="hud-speed">0</span></div>
+    <div class="row"><span class="label">航点</span><span id="hud-wp">0/3</span></div>
+  </div>
+</div>
+<button id="logout" class="hidden">退出登录</button>
+<div id="help" class="hidden">
+  <b>↑ / ↓</b> 爬升 / 下降　<b>W / S</b> 加速 / 减速<br>
+  目标：依次穿过 3 个橙色圆环　<b>R</b> 重置
+</div>
+<div id="banner"></div>
+
+<script>
+/* ============================================================
+   账号存储层
+   ------------------------------------------------------------
+   mode:
+     'local' —— 账号存在本机浏览器 localStorage（默认，无需后端）
+     'cloud' —— 对接你自己的后端 / 免费 BaaS（如 Supabase），
+                把下面 url、key、table 填好即可跨设备登录。
+   云端接口约定（可按你的后端改 registerCloud / loginCloud）：
+     注册: POST  {url}/{table}   body: { account, password }
+     登录: GET   {url}/{table}?account=xxx  → 返回匹配的账号记录
+   注意：静态网页里放的 key 应是可公开的 anon key，并在数据库
+         侧用行级权限保护；密码正式环境应加密，本演示为明文。
+============================================================ */
+const STORE = {
+  mode: 'local',
+  cloud: { url: '', key: '', table: 'users' },
+  LOCAL_KEY: 'flight_sim_users_v1'
+};
+
+/* 本机存储 */
+function localLoad() {
+  try { return JSON.parse(localStorage.getItem(STORE.LOCAL_KEY)) || {}; }
+  catch (e) { return {}; }
+}
+function localSave(users) {
+  try { localStorage.setItem(STORE.LOCAL_KEY, JSON.stringify(users)); } catch (e) {}
+}
+
+/* 云端注册（骨架，按实际后端调整） */
+async function registerCloud(account, password) {
+  const { url, key, table } = STORE.cloud;
+  if (!url) throw new Error('未配置云端接口');
+  const res = await fetch(`${url}/${table}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'apikey': key },
+    body: JSON.stringify({ account, password })
+  });
+  if (!res.ok) throw new Error('云端注册失败');
+  return true;
+}
+/* 云端登录（骨架，按实际后端调整） */
+async function loginCloud(account, password) {
+  const { url, key, table } = STORE.cloud;
+  if (!url) throw new Error('未配置云端接口');
+  const res = await fetch(`${url}/${table}?account=${encodeURIComponent(account)}`, {
+    headers: { 'apikey': key }
+  });
+  if (!res.ok) throw new Error('云端登录失败');
+  const rows = await res.json();
+  const hit = Array.isArray(rows) ? rows[0] : rows;
+  return hit && hit.password === password;
+}
+
+/* 统一注册：优先云端，未配置 / 失败时落本机 */
+async function register(account, password) {
+  if (STORE.mode === 'cloud') {
+    try { await registerCloud(account, password); return 'cloud'; }
+    catch (e) { /* 降级本机 */ }
+  }
+  const users = localLoad();
+  if (users[account]) throw new Error('该账号已存在');
+  users[account] = password;
+  localSave(users);
+  return 'local';
+}
+async function login(account, password) {
+  if (STORE.mode === 'cloud') {
+    try { return await loginCloud(account, password); }
+    catch (e) { /* 降级本机 */ }
+  }
+  const users = localLoad();
+  return users[account] === password;
+}
+
+/* ============================================================
+   登录 / 注册界面逻辑
+============================================================ */
+const overlay = document.getElementById('overlay');
+const viewLogin = document.getElementById('view-login');
+const viewRegister = document.getElementById('view-register');
+const loginMsg = document.getElementById('login-msg');
+const regMsg = document.getElementById('reg-msg');
+
+function showView(name) {
+  viewLogin.classList.toggle('hidden', name !== 'login');
+  viewRegister.classList.toggle('hidden', name !== 'register');
+  loginMsg.textContent = ''; regMsg.textContent = '';
+}
+document.getElementById('to-register').onclick = () => showView('register');
+document.getElementById('to-login').onclick = () => showView('login');
+
+function validAccount(a) { return /^[a-zA-Z0-9_]{3,16}$/.test(a); }
+
+document.getElementById('reg-btn').onclick = async () => {
+  const acc = document.getElementById('reg-user').value.trim();
+  const pwd = document.getElementById('reg-pass').value;
+  const pwd2 = document.getElementById('reg-pass2').value;
+  if (!validAccount(acc)) { regMsg.textContent = '账号需为 3-16 位字母、数字或下划线'; return; }
+  if (pwd.length < 4) { regMsg.textContent = '密码至少 4 位'; return; }
+  if (pwd !== pwd2) { regMsg.textContent = '两次输入的密码不一致'; return; }
+  try {
+    await register(acc, pwd);
+    regMsg.textContent = '注册成功，请登录'; regMsg.className = 'msg ok';
+    document.getElementById('login-user').value = acc;
+    showView('login');
+  } catch (e) {
+    regMsg.textContent = e.message || '注册失败';
+  }
+};
+
+document.getElementById('login-btn').onclick = async () => {
+  const acc = document.getElementById('login-user').value.trim();
+  const pwd = document.getElementById('login-pass').value;
+  if (!acc || !pwd) { loginMsg.textContent = '请输入账号和密码'; return; }
+  try {
+    const ok = await login(acc, pwd);
+    if (!ok) { loginMsg.textContent = '账号不存在或密码错误'; return; }
+    enterGame(acc);
+  } catch (e) {
+    loginMsg.textContent = e.message || '登录失败';
+  }
+};
+['login-user','login-pass'].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('login-btn').click(); }));
+['reg-user','reg-pass','reg-pass2'].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('reg-btn').click(); }));
+
+document.getElementById('logout').onclick = () => {
+  location.reload();
+};
+
+/* ============================================================
+   2D 飞行游戏
+============================================================ */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+window.addEventListener('resize', () => { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; });
+
+const keys = {};
+window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyR') resetGame(); if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault(); });
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+const game = {
+  x: 180, y: H / 2, vy: 0, speed: 3, thrust: 3,
+  wp: 0, done: false, crashed: false, groundY: H - 60,
+  clouds: [], hills: []
+};
+
+/* 航点圆环（x, y 用相对画面比例，随背景滚动） */
+const waypoints = [
+  { fx: 0.55, fy: 0.30, passed: false },
+  { fx: 0.75, fy: 0.62, passed: false },
+  { fx: 0.92, fy: 0.35, passed: false }
+];
+
+function initScenery() {
+  game.clouds = [];
+  for (let i = 0; i < 6; i++) {
+    game.clouds.push({ x: Math.random() * W, y: 40 + Math.random() * H * 0.35, r: 24 + Math.random() * 20 });
+  }
+  game.hills = [];
+  for (let i = 0; i < 12; i++) {
+    game.hills.push({ x: i * 180, w: 200, h: 60 + Math.random() * 80 });
+  }
+}
+
+function resetGame() {
+  game.x = 180; game.y = H / 2; game.vy = 0; game.speed = 3; game.thrust = 3;
+  game.wp = 0; game.done = false; game.crashed = false;
+  waypoints.forEach(w => w.passed = false);
+  initScenery();
+  showBanner('任务：依次穿过 3 个橙色圆环', '');
+}
+
+function enterGame(user) {
+  overlay.style.display = 'none';
+  document.getElementById('hud').classList.remove('hidden');
+  document.getElementById('help').classList.remove('hidden');
+  document.getElementById('logout').classList.remove('hidden');
+  document.getElementById('hud-user').textContent = user;
+  resetGame();
+}
+
+let bannerTimer = null;
+function showBanner(text, type) {
+  const b = document.getElementById('banner');
+  b.textContent = text; b.className = type; b.style.opacity = 1;
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => b.style.opacity = 0, 3000);
+}
+
+function update(dt) {
+  if (game.done || game.crashed) return;
+
+  /* 油门：W 加速，S 减速 */
+  if (keys['KeyW']) game.thrust = Math.min(9, game.thrust + 1.2 * dt);
+  if (keys['KeyS']) game.thrust = Math.max(1, game.thrust - 1.2 * dt);
+  game.speed += (game.thrust - game.speed) * 0.1 * dt;
+
+  /* 俯仰：↑ 爬升，↓ 下降 */
+  if (keys['ArrowUp']) game.vy -= 260 * dt;
+  if (keys['ArrowDown']) game.vy += 260 * dt;
+  game.vy *= 0.98;                       // 阻尼
+  game.y += game.vy * dt;
+
+  /* 边界 */
+  if (game.y < 40) { game.y = 40; game.vy = 0; }
+  if (game.y > game.groundY) { game.y = game.groundY; crash('撞到地面！按 R 重置'); }
+
+  /* 背景滚动 */
+  const scroll = game.speed * 60 * dt;
+  game.clouds.forEach(c => { c.x -= scroll * 0.3; if (c.x < -c.r * 2) { c.x = W + c.r * 2; c.y = 40 + Math.random() * H * 0.35; } });
+  game.hills.forEach(h => { h.x -= scroll; if (h.x < -h.w) { h.x += 12 * 180; } });
+
+  /* 航点判定 */
+  waypoints.forEach((w, i) => {
+    if (w.passed) return;
+    const wx = w.fx * W, wy = w.fy * H;
+    const d = Math.hypot(game.x - wx, game.y - wy);
+    if (d < 40) {
+      w.passed = true; game.wp = i + 1;
+      if (game.wp >= waypoints.length) {
+        game.done = true;
+        showBanner('🏁 任务完成！全部圆环已穿越', 'ok');
+      } else {
+        showBanner(`通过第 ${game.wp} 个航点，继续下一个`, 'ok');
+      }
+    }
+  });
+}
+
+function crash(msg) {
+  game.crashed = true;
+  showBanner(msg, 'crash');
+}
+
+function draw() {
+  /* 天空 */
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#87ceeb'); sky.addColorStop(1, '#cfeeff');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+  /* 云 */
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  game.clouds.forEach(c => {
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+    ctx.arc(c.x + c.r, c.y + 4, c.r * 0.8, 0, Math.PI * 2);
+    ctx.arc(c.x - c.r, c.y + 4, c.r * 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  /* 远山地面 */
+  ctx.fillStyle = '#6f9e52';
+  ctx.fillRect(0, game.groundY, W, H - game.groundY);
+  ctx.fillStyle = '#7d9486';
+  game.hills.forEach(h => {
+    ctx.beginPath();
+    ctx.moveTo(h.x, game.groundY);
+    ctx.lineTo(h.x + h.w / 2, game.groundY - h.h);
+    ctx.lineTo(h.x + h.w, game.groundY);
+    ctx.fill();
+  });
+
+  /* 航点圆环 */
+  waypoints.forEach((w, i) => {
+    const wx = w.fx * W, wy = w.fy * H;
+    ctx.strokeStyle = w.passed ? '#37c871' : '#ff9f1c';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(wx, wy, 28, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = w.passed ? '#37c871' : '#ff9f1c';
+    ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('WP' + (i + 1), wx, wy - 38);
+  });
+
+  /* 飞机 */
+  ctx.save();
+  ctx.translate(game.x, game.y);
+  const tilt = Math.max(-0.4, Math.min(0.4, game.vy / 300));
+  ctx.rotate(tilt);
+  ctx.fillStyle = '#d8443c';
+  ctx.beginPath();
+  ctx.moveTo(22, 0); ctx.lineTo(-14, 10); ctx.lineTo(-8, 0); ctx.lineTo(-14, -10);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f2f2f2';
+  ctx.fillRect(-6, 0, 14, 3);
+  ctx.restore();
+
+  /* HUD 文本 */
+  document.getElementById('hud-speed').textContent = Math.round(game.speed * 40);
+  document.getElementById('hud-wp').textContent = `${game.wp}/${waypoints.length}`;
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+initScenery();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
